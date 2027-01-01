@@ -1,5 +1,8 @@
 // ============================================================
-// Sa'Venttii Walmart Sync - v7.5 (2026-11-23)
+// Sa'Venttii Walmart Sync - v7.6 (2027-01-01)
+// v7.6: no order emails (7 AM digest, 3 PM OTD check, 8 PM close-out) on shipping
+// holidays when FedEx is closed; Monday weekly reports move to Tuesday. Syncing and the
+// performance pull keep running so the dashboard stays current.
 // v7.5: merges the Deliver By change (Walmart's promised delivery date on
 // every order; ORDER_LOOKBACK_DAYS sets the backfill window, default 14)
 // back together with the v7.2-v7.4 features below. If a pull is missed,
@@ -26,6 +29,12 @@ const { sendDigest, sendOTDAlert, sendEOD, sendSystemAlert } = require("./src/di
 const { runPerformance, sendWeeklyReports } = require("./src/performance");
 
 let lastPerfDay = null, perfTries = { day: null, n: 0 };
+// v7.6: no order emails on shipping holidays (FedEx closed). Britt's rule, Jan 1, 2027.
+// Add next year's dates here, or set SHIPPING_HOLIDAYS=YYYY-MM-DD,YYYY-MM-DD in Railway.
+const SHIPPING_HOLIDAYS = new Set((process.env.SHIPPING_HOLIDAYS ||
+  "2026-12-25,2027-01-01,2027-05-31,2027-07-05,2027-09-06,2027-11-25,2027-12-25").split(",").map((d) => d.trim()).filter(Boolean));
+const isShipHoliday = (d) => SHIPPING_HOLIDAYS.has(d || new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }));
+const yesterdayET = () => { const d = new Date(Date.now() - 864e5); return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" }); };
 const etNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
 const etDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 async function performanceJob() {
@@ -227,6 +236,7 @@ async function main() {
   if (args.includes("--perf")) { await runPerformance(); process.exit(0); }
   if (args.includes("--perf-report")) { await sendWeeklyReports(); process.exit(0); }
 
+  console.log("Shipping holidays (no order emails): " + [...SHIPPING_HOLIDAYS].join(", "));
   console.log("Schedules: sync every 30 min | digest 7:00 AM ET | performance pull 11:30 AM ET | weekly reports Mon 11:35 AM ET | OTD tripwire 3:00 PM ET | EOD close-out 8:00 PM ET");
   console.log("Emails to: " + (process.env.DIGEST_TO_EMAIL || "(DIGEST_TO_EMAIL not set!)"));
 
@@ -242,14 +252,17 @@ async function main() {
     }
   });
   cron.schedule("0 7 * * *", () => {
+    if (isShipHoliday()) { console.log("[cron] 7 AM digest skipped: shipping holiday"); return; }
     console.log("[cron] 7 AM digest firing");
     sendDigest().catch((e) => console.error("[digest] FAILED: " + e.message));
   }, { timezone: "America/New_York" });
   cron.schedule("0 15 * * *", () => {
+    if (isShipHoliday()) { console.log("[cron] 3 PM OTD check skipped: shipping holiday"); return; }
     console.log("[cron] 3 PM OTD check firing");
     sendOTDAlert().catch((e) => console.error("[otd] FAILED: " + e.message));
   }, { timezone: "America/New_York" });
   cron.schedule("0 20 * * *", () => {
+    if (isShipHoliday()) { console.log("[cron] 8 PM EOD skipped: shipping holiday"); return; }
     console.log("[cron] 8 PM EOD firing");
     sendEOD().catch((e) => console.error("[eod] FAILED: " + e.message));
   }, { timezone: "America/New_York" });
@@ -259,7 +272,13 @@ async function main() {
     performanceJob();
   }, { timezone: "America/New_York" });
   cron.schedule("35 11 * * 1", () => {
+    if (isShipHoliday()) { console.log("[cron] Monday weekly reports moved to Tuesday: shipping holiday"); return; }
     console.log("[cron] Monday weekly reports firing");
+    sendWeeklyReports().catch((e) => console.error("[perf] Weekly reports FAILED: " + e.message));
+  }, { timezone: "America/New_York" });
+  cron.schedule("35 11 * * 2", () => {
+    if (!isShipHoliday(yesterdayET())) return; // only when Monday was a shipping holiday
+    console.log("[cron] weekly reports firing (Monday was a shipping holiday)");
     sendWeeklyReports().catch((e) => console.error("[perf] Weekly reports FAILED: " + e.message));
   }, { timezone: "America/New_York" });
 
