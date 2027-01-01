@@ -1,5 +1,7 @@
 // ============================================================
-// Sa'Venttii Walmart Sync - v7.6 (2027-01-01)
+// Sa'Venttii Walmart Sync - v7.7 (2027-01-01)
+// v7.7: 7 AM digest and 8 PM close-out emails are off by default (Britt cut her daily
+// emails to 3). Set DIGEST_EMAIL=on or EOD_EMAIL=on in Railway to bring either back.
 // v7.6: no order emails (7 AM digest, 3 PM OTD check, 8 PM close-out) on shipping
 // holidays when FedEx is closed; Monday weekly reports move to Tuesday. Syncing and the
 // performance pull keep running so the dashboard stays current.
@@ -252,6 +254,7 @@ async function main() {
     }
   });
   cron.schedule("0 7 * * *", () => {
+    if (process.env.DIGEST_EMAIL !== "on") { console.log("[cron] 7 AM digest off (Britt's 2027 email cut; set DIGEST_EMAIL=on to bring it back)"); return; }
     if (isShipHoliday()) { console.log("[cron] 7 AM digest skipped: shipping holiday"); return; }
     console.log("[cron] 7 AM digest firing");
     sendDigest().catch((e) => console.error("[digest] FAILED: " + e.message));
@@ -262,6 +265,7 @@ async function main() {
     sendOTDAlert().catch((e) => console.error("[otd] FAILED: " + e.message));
   }, { timezone: "America/New_York" });
   cron.schedule("0 20 * * *", () => {
+    if (process.env.EOD_EMAIL !== "on") { console.log("[cron] 8 PM close-out off (Britt's 2027 email cut; set EOD_EMAIL=on to bring it back)"); return; }
     if (isShipHoliday()) { console.log("[cron] 8 PM EOD skipped: shipping holiday"); return; }
     console.log("[cron] 8 PM EOD firing");
     sendEOD().catch((e) => console.error("[eod] FAILED: " + e.message));
